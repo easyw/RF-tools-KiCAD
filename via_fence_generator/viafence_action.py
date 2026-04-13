@@ -120,8 +120,10 @@ class ViaFenceAction(pcbnew.ActionPlugin):
             newVia.SetDrill(viaDrill)
             if hasattr(pcbnew, 'VIA_THROUGH'):
                 newVia.SetViaType(pcbnew.VIA_THROUGH)
-            else:
+            elif hasattr(pcbnew, 'VIATYPE_THROUGH'):
                 newVia.SetViaType(pcbnew.VIATYPE_THROUGH)
+            else:
+                newVia.SetViaType(3)  # VIATYPE::THROUGH = 3, constant removed in KiCad 10
             newVia.SetNetCode(netCode)
             newVias += [newVia]
 
@@ -505,30 +507,25 @@ class ViaFenceAction(pcbnew.ActionPlugin):
                 if (self.isIncludeDrawingChecked):
                     if hasattr(self.boardObj.GetDrawings, 'GetFirst'):
                         boardItem = self.boardObj.GetDrawings().GetFirst()
-                    else:
-                        self.boardObj.GetDrawings().sort
-                        boardItem = self.boardObj.GetDrawings()[0]
-                        boardItems = self.boardObj.GetDrawings()
-                    i = 0
-                    while boardItem is not None:
-                        if hasattr(pcbnew,'DRAWSEGMENT'):
+                        i = 0
+                        while boardItem is not None:
                             res = pcbnew.DRAWSEGMENT.ClassOf(boardItem)
-                        else:
-                            res = pcbnew.PCB_SHAPE().ClassOf(boardItem)
-                        if res:
-                            # A drawing segment (not a text or something else)
-                            drawingObject = boardItem.Cast()
-                            if drawingObject.GetShape() == pcbnew.S_SEGMENT:
-                                # A straight line
-                                lineObjects += [drawingObject]
-                        if hasattr(pcbnew,'DRAWSEGMENT'):
+                            if res:
+                                drawingObject = boardItem.Cast()
+                                if drawingObject.GetShape() == pcbnew.S_SEGMENT:
+                                    lineObjects += [drawingObject]
                             boardItem = boardItem.Next()
-                        else:
-                            if i < len(boardItems)-1:
-                                i+=1
-                                boardItem = self.boardObj.GetDrawings()[i]
+                    else:
+                        boardItems = self.boardObj.GetDrawings()  # list in KiCad 7+
+                        for boardItem in boardItems:
+                            if hasattr(pcbnew, 'DRAWSEGMENT'):
+                                res = pcbnew.DRAWSEGMENT.ClassOf(boardItem)
                             else:
-                                boardItem = None
+                                res = pcbnew.PCB_SHAPE().ClassOf(boardItem)
+                            if res:
+                                drawingObject = boardItem.Cast()
+                                if drawingObject.GetShape() == pcbnew.S_SEGMENT:
+                                    lineObjects += [drawingObject]
                 # Do we want to include track segments?
                 if (self.isIncludeSelectionChecked):
                     if (hasattr(pcbnew,'DRAWSEGMENT')):
@@ -551,8 +548,17 @@ class ViaFenceAction(pcbnew.ActionPlugin):
                     # TODO: Make layer selection also a regex
                     lineObjects = [lineObject for lineObject in lineObjects if lineObject.IsOnLayer(self.layerId)]
                     arcObjects = [arcObject for arcObject in arcObjects if arcObject.IsOnLayer(self.layerId)]
+
+                # Deduplicate: same object can appear from both net-filter and selection paths
+                seen = set()
+                lineObjects = [o for o in lineObjects if id(o) not in seen and not seen.add(id(o))]
+                seen = set()
+                arcObjects  = [o for o in arcObjects  if id(o) not in seen and not seen.add(id(o))]
+
                 #wx.LogMessage('arcs: %s' % str(arcObjects))
-                
+
+                # Collect all arc fence via points across all arcs, then place once (avoids per-arc stacking at shared endpoints)
+                allArcPathSegments = []
                 for arc in arcObjects:
                     segNBR = 16
                     start = arc.GetStart()
@@ -563,24 +569,29 @@ class ViaFenceAction(pcbnew.ActionPlugin):
                     netName = None
                     cnt, rad = getCircleCenterRadius(start,end,md)
                     pts = create_round_pts(start,end,cnt,rad,layer,width,netName,segNBR)
-                    self.pathListArcs =  [[ [p.x, p.y],
-                                    [pts[i+1].x, pts[i+1].y]   ]
-                                    for i,p in enumerate(pts[:-1])]
-                    # Generate via fence
+                    allArcPathSegments += [[ [p.x, p.y], [pts[i+1].x, pts[i+1].y] ]
+                                           for i,p in enumerate(pts[:-1])]
+                self.pathListArcs = allArcPathSegments
+
+                viaPointsArcs = []
+                if len(arcObjects) > 0:
                     try:
-                        viaPointsArcs = []
-                        if len (arcObjects) > 0:
-                            viaPointsArcs = generateViaFence(self.pathListArcs, self.viaOffset, self.viaPitch)
-                            viaObjListArcs = self.createVias(viaPointsArcs, self.viaDrill, self.viaSize, self.viaNetId)
-                            for v in viaObjListArcs:
-                                pcb_group.AddItem(v)
-                                
+                        viaPointsArcs = generateViaFence(self.pathListArcs, self.viaOffset, self.viaPitch)
+                        # Deduplicate arc via points before placing
+                        viaPointsArcsSafe = []
+                        for i, v in enumerate(viaPointsArcs):
+                            if not any(distance(pcbnew.wxPoint(v[0], v[1]), pcbnew.wxPoint(vn[0], vn[1])) < int(self.viaSize * 1.2)
+                                       for vn in viaPointsArcs[i+1:]):
+                                viaPointsArcsSafe.append(v)
+                        viaObjListArcs = self.createVias(viaPointsArcsSafe, self.viaDrill, self.viaSize, self.viaNetId)
+                        for v in viaObjListArcs:
+                            pcb_group.AddItem(v)
+                        viaPointsArcs = viaPointsArcsSafe
                     except Exception as exc:
-                        wx.LogMessage('exception on via fence generation: %s' % str(exc))
+                        wx.LogMessage('exception on arc via fence generation: %s' % str(exc))
                         import traceback
                         wx.LogMessage(traceback.format_exc())
-                        viaPoints = []
-                        #wx.LogMessage('pL: %s' % str(self.pathListArcs))
+                        viaPointsArcs = []
                 #wx.LogMessage('pts: %s' % str(pts))
                 
                 # Generate a path list from the pcbnew.BOARD_ITEM objects
@@ -659,7 +670,11 @@ class ViaFenceAction(pcbnew.ActionPlugin):
             
             elif (reply == wx.ID_DELETE):
                 #user clicked ('Delete Fence Vias')
-                target_tracks = filter(lambda x: ((x.Type() == pcbnew.PCB_VIA_T)and (x.GetTimeStamp() == 55)), self.boardObj.GetTracks())
+                if hasattr(pcbnew.PCB_VIA, 'GetTimeStamp'):
+                    target_tracks = filter(lambda x: ((x.Type() == pcbnew.PCB_VIA_T) and (x.GetTimeStamp() == 55)), self.boardObj.GetTracks())
+                else:
+                    # KiCad 10+: GetTimeStamp removed; delete button is disabled via group-based approach
+                    target_tracks = iter([])
                 #wx.LogMessage(str(len(target_tracks)))
                 target_tracks_cp = list(target_tracks)
                 l = len (target_tracks_cp)
