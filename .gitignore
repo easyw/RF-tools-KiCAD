@@ -1,0 +1,4 @@
+# Local/generated files
+__pycache__/
+*.pyc
+.DS_Store

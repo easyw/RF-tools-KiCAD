@@ -373,24 +373,45 @@ class ViaFenceAction(pcbnew.ActionPlugin):
             # import pyclipper; pyclipper.__file__
         except:
             #error exception if pyclipper lib is missing
-            import sys, os
+            import sys, os, platform as _pf
             from sys import platform as _platform
-            if sys.version_info.major == 2 and sys.version_info.minor == 7:
-                if _platform == "linux" or _platform == "linux2":
-                    # linux
-                    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)),'python-pyclipper','py2-7-linux-64'))
-                elif _platform == "darwin":
-                    #osx
-                    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)),'python-pyclipper','py2-7-mac-64'))
-                else:
-                    #win
-                    sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)),'python-pyclipper','py2-7-win-64'))
+            # --- standalone vendored pyclipper (KiCad 10.x ships Python 3.x) ---
+            # Per-platform binaries live in:
+            #   python-pyclipper/py<MAJ><MIN>-<os>-<arch>/pyclipper/
+            # To support an uncovered setup, unzip the matching pyclipper
+            # wheel and drop its 'pyclipper/' package into such a folder.
+            _pp_base = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'python-pyclipper')
+            _pyver = '%d%d' % (sys.version_info.major, sys.version_info.minor)
+            _mach = (_pf.machine() or '').lower()
+            if _platform == 'darwin':
+                _cands = ['py%s-mac-universal2' % _pyver]
+            elif _platform.startswith('linux'):
+                _arch = 'aarch64' if _mach in ('aarch64', 'arm64') else 'x86_64'
+                _cands = ['py%s-linux-%s' % (_pyver, _arch)]
+            elif os.name == 'nt' or _platform.startswith('win'):
+                _cands = ['py%s-win-amd64' % _pyver]
+            else:
+                _cands = []
+            for _c in _cands:
+                _d = os.path.join(_pp_base, _c)
+                if os.path.isdir(_d) and _d not in sys.path:
+                    sys.path.insert(0, _d)
             try:
                 import pyclipper
                 pyclip = True
-            except:
-                msg = u"\u2718 ERROR Missing KiCAD \'pyclipper\' python module:\nplease install it using pip\nin your KiCAD python environment.\n[You may need administrative rights]"
-                wdlg = wx.MessageDialog(None, msg,'ERROR message',wx.OK | wx.ICON_WARNING)# wx.ICON_ERROR)
+            except Exception:
+                _want = _cands[0] if _cands else ('py%s-<os>-<arch>' % _pyver)
+                msg = (u"\u2718 'pyclipper' is not available for this setup.\n\n"
+                       u"KiCad Python %d.%d  |  %s  |  arch: %s\n"
+                       u"Expected bundled folder:\n  python-pyclipper/%s/pyclipper/\n\n"
+                       u"This standalone plugin bundles pyclipper for common\n"
+                       u"macOS / Linux-x86_64 KiCad 10.x setups. For an uncovered\n"
+                       u"setup, drop the matching pyclipper wheel's 'pyclipper/'\n"
+                       u"package into that folder, or 'pip install pyclipper'\n"
+                       u"into KiCad's Python environment."
+                       % (sys.version_info.major, sys.version_info.minor,
+                          _platform, _mach or 'unknown', _want))
+                wdlg = wx.MessageDialog(None, msg, 'pyclipper missing', wx.OK | wx.ICON_WARNING)
                 result = wdlg.ShowModal()
         if pyclip:
         #import pyclipper
