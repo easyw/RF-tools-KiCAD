@@ -188,7 +188,10 @@ def set_keepouts(pcb, tracks, clearance):
             keepout.AddPolygon(pts)
             #keepout.SetIsKeepout(True)
             keepout.SetIsRuleArea(True)  # was SetIsKeepout
-            keepout.SetDoNotAllowCopperPour(True)
+            if hasattr(keepout, 'SetDoNotAllowZoneFills'):
+                keepout.SetDoNotAllowZoneFills(True)   # KiCad 7+ renamed SetDoNotAllowCopperPour
+            else:
+                keepout.SetDoNotAllowCopperPour(True)
             keepout.SetDoNotAllowVias(False)
             keepout.SetDoNotAllowTracks(False)
             keepout.SetLayerSet(layer)
