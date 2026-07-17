@@ -157,6 +157,13 @@ def selected_tracks(pcb):
     return tracks
 
 
+def set_zone_fill_keepout(zone, enabled=True):
+    if hasattr(zone, "SetDoNotAllowZoneFills"):
+        zone.SetDoNotAllowZoneFills(enabled)
+    else:
+        zone.SetDoNotAllowCopperPour(enabled)
+
+
 def set_keepouts(pcb, tracks, clearance):
     """
     """
@@ -178,7 +185,7 @@ def set_keepouts(pcb, tracks, clearance):
             pts = poly_points(track_start, track_end, track_midpoint, track_width, clearance)
             keepout.AddPolygon(pts)
             keepout.SetIsKeepout(True)
-            keepout.SetDoNotAllowCopperPour(True)
+            set_zone_fill_keepout(keepout)
             keepout.SetDoNotAllowVias(False)
             keepout.SetDoNotAllowTracks(False)
             keepout.SetLayerSet(layer)
@@ -188,7 +195,7 @@ def set_keepouts(pcb, tracks, clearance):
             keepout.AddPolygon(pts)
             #keepout.SetIsKeepout(True)
             keepout.SetIsRuleArea(True)  # was SetIsKeepout
-            keepout.SetDoNotAllowCopperPour(True)
+            set_zone_fill_keepout(keepout)
             keepout.SetDoNotAllowVias(False)
             keepout.SetDoNotAllowTracks(False)
             keepout.SetLayerSet(layer)

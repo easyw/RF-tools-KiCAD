@@ -110,7 +110,11 @@ def CalcLinLenght(self): # , dist,len_field):
     config.read(local_config_file)
     orig_segments=config.get('params','segments')
     pcb = pcbnew.GetBoard()
-    distI = FromUnits(float(self.m_distanceMM.Value))
+    try:
+        distance_mm = float(self.m_distanceMM.Value.replace(',', '.'))
+    except ValueError:
+        return 0
+    distI = FromUnits(distance_mm)
     tracks = []
     #print ("TRACKS WHICH MATCH CRITERIA:")
     if  hasattr(pcbnew,'TRACK'):
@@ -186,7 +190,7 @@ def CalcLinLenght(self): # , dist,len_field):
                     wxLogDebug("radius: "+str(ToUnits(radius)),dbg)
                     arc_len = abs((math.pi*2*ToUnits(radius)) * ((angleArc1-angleArc2)/360))
                     wxLogDebug("arc lenght: "+str(arc_len),dbg)
-                    final_len=ToUnits(ini_len)-2*(float(self.m_distanceMM.Value))+arc_len
+                    final_len=ToUnits(ini_len)-2*(distance_mm)+arc_len
                     wxLogDebug("final lenght: "+str(final_len),dbg)
                     pcb_v = pcbnew.GetBuildVersion()
                     if not hasattr(pcbnew, 'EDA_RECT') or pcb_v.startswith('(6.') or pcb_v.startswith('6.'): # kv7 or kv6
