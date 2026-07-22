@@ -23,6 +23,11 @@ class UWMiterFootprintWizard(FootprintWizardBase.FootprintWizard):
         self.AddParam("Corner", "*angle", self.uDegrees, 90)
         self.AddParam("Corner", "solder_clearance", self.uMM, 0.0)
 
+    def singleLayerSet(self, layer):
+        layers = LSEQ()
+        layers.append(layer)
+        return LSET(layers)
+
 # class UWMiterFootprintWizard(FootprintWizardBase.FootprintWizard):
 #     def __init__(self):
 #         FootprintWizardBase.FootprintWizard.__init__(self)
@@ -49,7 +54,7 @@ class UWMiterFootprintWizard(FootprintWizardBase.FootprintWizard):
             pad.SetAttribute(PAD_ATTRIB_SMD) #PAD_SMD)
             #Set only the copper layer without mask
             #since nothing is mounted on these pads
-            pad.SetLayerSet( LSET(F_Cu) )
+            pad.SetLayerSet(self.singleLayerSet(F_Cu))
             #pad.SetPos0(pos)
             pad.SetPosition(pos)
             pad.SetPadName(name)
@@ -58,7 +63,7 @@ class UWMiterFootprintWizard(FootprintWizardBase.FootprintWizard):
                 pad.SetLocalSolderMaskMargin(solder_clearance)
                 pad.SetLayerSet(pad.ConnSMDMask())
             else:
-                pad.SetLayerSet( LSET(layer) )
+                pad.SetLayerSet(self.singleLayerSet(layer))
             #Set clearance to small value, because
             #pads can be very close together.
             #If distance is smaller than clearance
@@ -87,17 +92,22 @@ class UWMiterFootprintWizard(FootprintWizardBase.FootprintWizard):
         #pad.SetOffset(pos)
         pad.SetPadName(name)
         #pad.Rotate(pos, angle)
-        pad.SetAnchorPadShape(PAD_SHAPE_RECT) #PAD_SHAPE_CIRCLE) #PAD_SHAPE_RECT)
+        try:
+            pad.SetAnchorPadShape(layer, PAD_SHAPE_RECT) #PAD_SHAPE_CIRCLE) #PAD_SHAPE_RECT)
+        except TypeError:
+            pad.SetAnchorPadShape(PAD_SHAPE_RECT) #PAD_SHAPE_CIRCLE) #PAD_SHAPE_RECT)
         if solder_clearance > 0:
             pad.SetLocalSolderMaskMargin(solder_clearance)
             pad.SetLayerSet(pad.ConnSMDMask())
         else:
-            pad.SetLayerSet( LSET(layer) )
+            pad.SetLayerSet(self.singleLayerSet(layer))
         
         if hasattr(pcbnew, 'D_PAD'):
-            pad.AddPrimitive(vpoints,0) # (size[0]))
+            shape = PCB_SHAPE(None, SHAPE_T_POLY)
+            shape.SetPolyPoints(vpoints)
+            pad.AddPrimitive(shape, layer)
         else:
-            pad.AddPrimitivePoly(vpoints, 0, True) # (size[0]))
+            pad.AddPrimitivePoly(layer, vpoints, 0, True) # (size[0]))
         
         return pad
 
